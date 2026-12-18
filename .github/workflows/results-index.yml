@@ -1,0 +1,41 @@
+name: Index published results
+on:
+  push:
+    branches: [main]
+    paths: ['results/**', '.github/workflows/results-index.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: results-index
+  cancel-in-progress: false
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: List merged result blobs
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          def git(*args):
+              return subprocess.check_output(['git', *args]).decode()
+          revision = git('rev-parse', 'HEAD').strip()
+          files = []
+          for item in git('ls-tree','-rzl',revision,'--','results/').split(chr(0)):
+              if not item:
+                  continue
+              meta, path = item.split(chr(9), 1)
+              mode, kind, sha, size = meta.split()
+              if mode.startswith('100') and path.count('/') == 1 and path.endswith('.json'):
+                  files.append(dict(type=kind, sha=sha, size=int(size), path=path))
+          with open('results-index.json','w') as f:
+              json.dump(dict(revision=revision,truncated=False,tree=files), f, indent=2)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results-index.json
+          git diff --cached --quiet || git commit -m "Index published AgentBeats results"
+          git push origin HEAD:main
